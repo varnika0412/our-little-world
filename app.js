@@ -145,7 +145,7 @@ function loop(t){requestAnimationFrame(loop);const dt=Math.min(.05,(t-(loop.t||t
  if(!$('panel').hidden||!$('view').hidden)moving=false;
  if(moving&&!(holding&&handLeader!==me)){const sp=(keys.ShiftLeft||Math.hypot(joy.x,joy.y)>.95)?9:5,k=sp*dt/Math.max(1,len),dx=(ix*Math.cos(yaw)+iz*Math.sin(yaw))*k,dz=(iz*Math.cos(yaw)-ix*Math.sin(yaw))*k;
   const ok=(x,z)=>Math.hypot(x,z)<34.5&&(Math.hypot(x-10,z-25)>7||(Math.abs(z-25)<1.4&&Math.abs(x-10)<8))&&!solids.some(([a,b,r])=>Math.hypot(x-a,z-b)<r+.35);
-  if(ok(p.x+dx,p.z))p.x+=dx;if(ok(p.x,p.z+dz))p.z+=dz;g.rotation.y=Math.atan2(dx,dz);if(holding)releaseHands();g.act='';g.run=sp>5}
+  if(ok(p.x+dx,p.z))p.x+=dx;if(ok(p.x,p.z+dz))p.z+=dz;g.rotation.y=Math.atan2(dx,dz);g.act=holding?'hands':'';g.run=sp>5}
  const o=P[other],tg=o.target;o.position.lerp(new T.Vector3(tg.x,tg.y,tg.z),Math.min(1,dt*10));o.rotation.y=tg.r;o.moving=Math.hypot(tg.x-o.position.x,tg.z-o.position.z)>.15;
  if(holding&&handLeader===me){const r=g.rotation.y;o.position.set(p.x+Math.cos(r)*1.1,p.y,p.z-Math.sin(r)*1.1);o.rotation.y=r;o.moving=moving}
  
@@ -187,7 +187,7 @@ async function connect(){
   chan.on('presence',{event:'sync'},updatePresence)
    .on('presence',{event:'join'},updatePresence)
    .on('presence',{event:'leave'},updatePresence)
-   .on('broadcast',{event:'move'},({payload:s})=>{if(!s||typeof s.x!=='number'||typeof s.z!=='number')return;const o=P[other];o.target=s;o.run=!!s.run;if(holding&&handLeader===other){const r=typeof s.r==='number'?s.r:0;P[me].position.set(s.x+Math.cos(r)*1.1,s.y||0,s.z-Math.sin(r)*1.1);P[me].rotation.y=r}if(o.act&&Math.hypot(s.x-o.position.x,s.z-o.position.z)>.5)o.act=''})
+   .on('broadcast',{event:'move'},({payload:s})=>{if(!s||typeof s.x!=='number'||typeof s.z!=='number')return;const o=P[other];o.target=s;o.run=!!s.run;if(holding&&handLeader===other){const r=typeof s.r==='number'?s.r:0;P[me].position.set(s.x+Math.cos(r)*1.1,s.y||0,s.z-Math.sin(r)*1.1);P[me].rotation.y=r}if(o.act&&o.act!=='hands'&&Math.hypot(s.x-o.position.x,s.z-o.position.z)>.5)o.act=''})
    .on('broadcast',{event:'emote'},({payload})=>{if(!payload)return;const {a}=payload;if(a=='hands'){handState(!!payload.holding,false,payload.leader||other);toast(payload.holding?NAME[other]+' is holding your hand ♡':'Hands released ♡');return}act(other,a);if(a=='hug'&&near()){act(me,'hug');burst(P[me].position.x,3,P[me].position.z,8,0,true)}toast(NAME[other]+': '+(a=='heart'?'sent you a heart':a))})
    .on('broadcast',{event:'changed'},load)
    .subscribe(async(s,err)=>{
