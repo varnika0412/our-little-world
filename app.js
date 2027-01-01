@@ -146,11 +146,16 @@ function loop(t){requestAnimationFrame(loop);const dt=Math.min(.05,(t-(loop.t||t
  if(moving&&!(holding&&handLeader!==me)){const sp=(keys.ShiftLeft||Math.hypot(joy.x,joy.y)>.95)?9:5,k=sp*dt/Math.max(1,len),dx=(ix*Math.cos(yaw)+iz*Math.sin(yaw))*k,dz=(iz*Math.cos(yaw)-ix*Math.sin(yaw))*k;
   const ok=(x,z)=>Math.hypot(x,z)<34.5&&(Math.hypot(x-10,z-25)>7||(Math.abs(z-25)<1.4&&Math.abs(x-10)<8))&&!solids.some(([a,b,r])=>Math.hypot(x-a,z-b)<r+.35);
   if(ok(p.x+dx,p.z))p.x+=dx;if(ok(p.x,p.z+dz))p.z+=dz;g.rotation.y=Math.atan2(dx,dz);g.act=holding?'hands':'';g.run=sp>5}
- const o=P[other],tg=o.target;o.position.lerp(new T.Vector3(tg.x,tg.y,tg.z),Math.min(1,dt*16));o.rotation.y=tg.r;
+ const o=P[other],tg=o.target;
+ // Smooth remote snapshots with frame-rate-independent exponential interpolation.
+ const remoteAlpha=1-Math.exp(-dt*9);
+ o.position.lerp(new T.Vector3(tg.x,tg.y,tg.z),remoteAlpha);o.rotation.y+=(tg.r-o.rotation.y)*remoteAlpha;
  if(holding&&handLeader===me){const r=g.rotation.y;o.position.set(p.x+Math.cos(r)*1.1,p.y,p.z-Math.sin(r)*1.1);o.rotation.y=r;o.moving=moving}else if(holding&&handLeader===other){const r=o.rotation.y,fx=o.position.x+Math.cos(r)*1.1,fz=o.position.z-Math.sin(r)*1.1;
   // The remote leader is already interpolated above. Apply the hand offset directly
   // so the follower does not get a second layer of smoothing and fall behind.
-  g.position.set(fx,o.position.y,fz);g.rotation.y=r;g.moving=!!o.moving}
+  g.position.set(fx,o.position.y,fz);g.rotation.y=r;g.moving=!!o.moving;
+  // The follower must not run a second gravity/jump simulation while attached.
+  p.y=o.position.y;vy=0}
  
  vy-=16*dt;p.y+=vy*dt;const floor=Math.abs(p.z-25)<1.5&&Math.abs(p.x-10)<5?Math.max(0,1-(p.x-10)**2*.05):0;if(p.y<floor){p.y=floor;vy=0}
  // Keep both avatars on the same gait cycle while hand-holding. The follower must
@@ -170,7 +175,7 @@ function loop(t){requestAnimationFrame(loop);const dt=Math.min(.05,(t-(loop.t||t
  if(z==3&&Math.random()<dt*1.5)burst((Math.random()-.5)*14,8,-34,24,[0xffb7c9,0xd8b8ff,0xffd9a0][t%3|0]);
  for(let i=parts.length-1;i>=0;i--){const q=parts[i];q.position.addScaledVector(q.v,dt);if((q.life-=dt)<0){scene.remove(q);parts.splice(i,1)}}
  const want=new T.Vector3(p.x+Math.sin(yaw)*9,p.y+5.5,p.z+Math.cos(yaw)*9);cam.position.lerp(want,Math.min(1,dt*6));cam.lookAt(p.x,p.y+1.5,p.z);
- if(t-(loop.sent||0)>100&&!(holding&&handLeader!==me)){const s={x:+p.x.toFixed(2),y:+p.y.toFixed(2),z:+p.z.toFixed(2),r:+g.rotation.y.toFixed(2),run:!!g.run,moving:!!g.moving,ts:Date.now(),handEpoch};const j=JSON.stringify(s);if(j!=loop.last||t-loop.sent>2000){send('move',s);loop.last=j;loop.sent=t}}
+ if(t-(loop.sent||0)>50&&!(holding&&handLeader!==me)){const s={x:+p.x.toFixed(2),y:+p.y.toFixed(2),z:+p.z.toFixed(2),r:+g.rotation.y.toFixed(2),run:!!g.run,moving:!!g.moving,ts:Date.now(),handEpoch};const j=JSON.stringify(s);if(j!=loop.last||t-loop.sent>2000){send('move',s);loop.last=j;loop.sent=t}}
  R.render(scene,cam)}
 
 /* realtime */
