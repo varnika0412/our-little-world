@@ -160,14 +160,33 @@ function loop(t){requestAnimationFrame(loop);const dt=Math.min(.05,(t-(loop.t||t
  R.render(scene,cam)}
 
 /* realtime */
-function send(event,payload){if(chan&&chan.state=='joined')chan.send({type:'broadcast',event,payload})}
+function send(event,payload){
+ if(!chan||chan.state!=='joined')return;
+ chan.send({type:'broadcast',event,payload}).then(result=>{
+  if(result!=='ok')console.warn('OUR LITTLE WORLD broadcast not acknowledged:',event,result);
+ }).catch(error=>console.error('OUR LITTLE WORLD broadcast failed:',event,error));
+}
 const changed=()=>send('changed',{});
-async function connect(){await db.realtime.setAuth();chan=db.channel('world',{config:{private:true,presence:{key:me}}});
+async function connect(){
+ const {data:{session},error}=await db.auth.getSession();
+ if(error||!session){toast('Please sign in again to enter the live world.');return}
+ await db.realtime.setAuth(session.access_token);
+ chan=db.channel('world',{config:{private:true,presence:{key:me}}});
  chan.on('presence',{event:'sync'},()=>{const now=!!chan.presenceState()[other];if(now!=online)toast(NAME[other]+(now?' is here ♡':' went offline'));online=now;if(!now){holding=false;P[other].act=''}status();loop.last=''})
  .on('broadcast',{event:'move'},({payload:s})=>{const o=P[other];o.target=s;o.run=s.run;if(o.act&&Math.hypot(s.x-o.position.x,s.z-o.position.z)>.5)o.act=''})
  .on('broadcast',{event:'emote'},({payload:{a}})=>{act(other,a);if(a=='hug'&&near()){act(me,'hug');burst(P[me].position.x,3,P[me].position.z,8,0,true)}if(a=='hands'&&near()){holding=true;act(me,'hands')}toast(`${NAME[other]}: ${a=='heart'?'sent you a heart':a=='hands'?'is holding your hand':a}`)})
  .on('broadcast',{event:'changed'},load)
- .subscribe(async s=>{if(s=='SUBSCRIBED')await chan.track({at:Date.now()});else if(s=='CHANNEL_ERROR'||s=='TIMED_OUT'){online=false;status();toast('Reconnecting…')}})}
+ .subscribe(async (s,err)=>{
+  if(s=='SUBSCRIBED'){
+   const tracked=await chan.track({at:Date.now()});
+   if(tracked!=='ok')console.error('OUR LITTLE WORLD presence tracking failed:',tracked);
+   else console.info('OUR LITTLE WORLD live world connected as',me);
+  }else if(s=='CHANNEL_ERROR'||s=='TIMED_OUT'||s=='CLOSED'){
+   online=false;status();console.error('OUR LITTLE WORLD Realtime connection:',s,err);
+   toast('Live connection issue: '+(err?.message||s));
+  }
+ });
+}
 let statusEl;function status(){statusEl.textContent=`${NAME[me]} (you) ♡ ${NAME[other]} ${online?'online':'offline'}`}
 function ui(){statusEl=el('button');status();const top=$('top');top.replaceChildren(statusEl);
  LOC.forEach(([n,x,z],k)=>top.append(el('button',n,{onclick:()=>{const d=Math.hypot(x,z);P[me].position.set(x*(1-5/d),0,z*(1-5/d));yaw=Math.atan2(-x,-z);holding=false}})));
