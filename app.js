@@ -146,8 +146,11 @@ function loop(t){requestAnimationFrame(loop);const dt=Math.min(.05,(t-(loop.t||t
  if(moving&&!(holding&&handLeader!==me)){const sp=(keys.ShiftLeft||Math.hypot(joy.x,joy.y)>.95)?9:5,k=sp*dt/Math.max(1,len),dx=(ix*Math.cos(yaw)+iz*Math.sin(yaw))*k,dz=(iz*Math.cos(yaw)-ix*Math.sin(yaw))*k;
   const ok=(x,z)=>Math.hypot(x,z)<34.5&&(Math.hypot(x-10,z-25)>7||(Math.abs(z-25)<1.4&&Math.abs(x-10)<8))&&!solids.some(([a,b,r])=>Math.hypot(x-a,z-b)<r+.35);
   if(ok(p.x+dx,p.z))p.x+=dx;if(ok(p.x,p.z+dz))p.z+=dz;g.rotation.y=Math.atan2(dx,dz);g.act=holding?'hands':'';g.run=sp>5}
- const o=P[other],tg=o.target;o.position.lerp(new T.Vector3(tg.x,tg.y,tg.z),Math.min(1,dt*10));o.rotation.y=tg.r;o.moving=Math.hypot(tg.x-o.position.x,tg.z-o.position.z)>.15;
- if(holding&&handLeader===me){const r=g.rotation.y;o.position.set(p.x+Math.cos(r)*1.1,p.y,p.z-Math.sin(r)*1.1);o.rotation.y=r;o.moving=moving}else if(holding&&handLeader===other){const r=o.rotation.y,fx=o.position.x+Math.cos(r)*1.1,fz=o.position.z-Math.sin(r)*1.1;g.position.lerp(new T.Vector3(fx,o.position.y,fz),Math.min(1,dt*14));g.rotation.y=r;g.moving=o.moving}
+ const o=P[other],tg=o.target;o.position.lerp(new T.Vector3(tg.x,tg.y,tg.z),Math.min(1,dt*16));o.rotation.y=tg.r;
+ if(holding&&handLeader===me){const r=g.rotation.y;o.position.set(p.x+Math.cos(r)*1.1,p.y,p.z-Math.sin(r)*1.1);o.rotation.y=r;o.moving=moving}else if(holding&&handLeader===other){const r=o.rotation.y,fx=o.position.x+Math.cos(r)*1.1,fz=o.position.z-Math.sin(r)*1.1;
+  // The remote leader is already interpolated above. Apply the hand offset directly
+  // so the follower does not get a second layer of smoothing and fall behind.
+  g.position.set(fx,o.position.y,fz);g.rotation.y=r;g.moving=!!o.moving}
  
  vy-=16*dt;p.y+=vy*dt;const floor=Math.abs(p.z-25)<1.5&&Math.abs(p.x-10)<5?Math.max(0,1-(p.x-10)**2*.05):0;if(p.y<floor){p.y=floor;vy=0}
  // Keep both avatars on the same gait cycle while hand-holding. The follower must
@@ -167,7 +170,7 @@ function loop(t){requestAnimationFrame(loop);const dt=Math.min(.05,(t-(loop.t||t
  if(z==3&&Math.random()<dt*1.5)burst((Math.random()-.5)*14,8,-34,24,[0xffb7c9,0xd8b8ff,0xffd9a0][t%3|0]);
  for(let i=parts.length-1;i>=0;i--){const q=parts[i];q.position.addScaledVector(q.v,dt);if((q.life-=dt)<0){scene.remove(q);parts.splice(i,1)}}
  const want=new T.Vector3(p.x+Math.sin(yaw)*9,p.y+5.5,p.z+Math.cos(yaw)*9);cam.position.lerp(want,Math.min(1,dt*6));cam.lookAt(p.x,p.y+1.5,p.z);
- if(t-(loop.sent||0)>100&&!(holding&&handLeader!==me)){const s={x:+p.x.toFixed(2),y:+p.y.toFixed(2),z:+p.z.toFixed(2),r:+g.rotation.y.toFixed(2),run:!!g.run,ts:Date.now(),handEpoch};const j=JSON.stringify(s);if(j!=loop.last||t-loop.sent>2000){send('move',s);loop.last=j;loop.sent=t}}
+ if(t-(loop.sent||0)>100&&!(holding&&handLeader!==me)){const s={x:+p.x.toFixed(2),y:+p.y.toFixed(2),z:+p.z.toFixed(2),r:+g.rotation.y.toFixed(2),run:!!g.run,moving:!!g.moving,ts:Date.now(),handEpoch};const j=JSON.stringify(s);if(j!=loop.last||t-loop.sent>2000){send('move',s);loop.last=j;loop.sent=t}}
  R.render(scene,cam)}
 
 /* realtime */
@@ -204,7 +207,7 @@ async function connect(){
   chan.on('presence',{event:'sync'},updatePresence)
    .on('presence',{event:'join'},updatePresence)
    .on('presence',{event:'leave'},updatePresence)
-   .on('broadcast',{event:'move'},({payload:s})=>{if(!s||typeof s.x!=='number'||typeof s.z!=='number')return;const stamp=Number(s.ts)||0;if(stamp<=lastRemoteMoveAt||stamp<handEpoch)return;lastRemoteMoveAt=stamp;const o=P[other];o.target=s;o.run=!!s.run;if(holding&&handLeader===other){const r=typeof s.r==='number'?s.r:0;P[me].target={x:s.x+Math.cos(r)*1.1,y:s.y||0,z:s.z-Math.sin(r)*1.1,r};P[me].rotation.y=r}if(o.act&&o.act!=='hands'&&Math.hypot(s.x-o.position.x,s.z-o.position.z)>.5)o.act=''})
+   .on('broadcast',{event:'move'},({payload:s})=>{if(!s||typeof s.x!=='number'||typeof s.z!=='number')return;const stamp=Number(s.ts)||0;if(stamp<=lastRemoteMoveAt||stamp<handEpoch)return;lastRemoteMoveAt=stamp;const o=P[other];o.target=s;o.run=!!s.run;o.moving=!!s.moving;if(holding&&handLeader===other){const r=typeof s.r==='number'?s.r:0;P[me].target={x:s.x+Math.cos(r)*1.1,y:s.y||0,z:s.z-Math.sin(r)*1.1,r};P[me].rotation.y=r}if(o.act&&o.act!=='hands'&&Math.hypot(s.x-o.position.x,s.z-o.position.z)>.5)o.act=''})
    .on('broadcast',{event:'emote'},({payload})=>{if(!payload)return;const {a}=payload;if(a=='hands'){handState(!!payload.holding,false,payload.leader||other,Number(payload.epoch)||Date.now());toast(payload.holding?NAME[other]+' is holding your hand ♡':'Hands released ♡');return}act(other,a);if(a=='hug'&&near()){act(me,'hug');burst(P[me].position.x,3,P[me].position.z,8,0,true)}toast(NAME[other]+': '+(a=='heart'?'sent you a heart':a))})
    .on('broadcast',{event:'changed'},load)
    .subscribe(async(s,err)=>{
