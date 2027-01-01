@@ -150,8 +150,15 @@ function loop(t){requestAnimationFrame(loop);const dt=Math.min(.05,(t-(loop.t||t
  if(holding&&handLeader===me){const r=g.rotation.y;o.position.set(p.x+Math.cos(r)*1.1,p.y,p.z-Math.sin(r)*1.1);o.rotation.y=r;o.moving=moving}else if(holding&&handLeader===other){const r=o.rotation.y,fx=o.position.x+Math.cos(r)*1.1,fz=o.position.z-Math.sin(r)*1.1;g.position.lerp(new T.Vector3(fx,o.position.y,fz),Math.min(1,dt*14));g.rotation.y=r;g.moving=o.moving}
  
  vy-=16*dt;p.y+=vy*dt;const floor=Math.abs(p.z-25)<1.5&&Math.abs(p.x-10)<5?Math.max(0,1-(p.x-10)**2*.05):0;if(p.y<floor){p.y=floor;vy=0}
- g.moving=moving;for(const k in P){const a=P[k],s=a.moving?Math.sin(t*(a.run?.018:.011))*.7:0;if(Date.now()>a.until)a.act='';
-  a.legs.forEach((l,i)=>l.rotation.x=a.act=='sit'?-1.5:i?-s:s);a.arms.forEach((l,i)=>{l.rotation.set(i?s:-s,0,0);
+ // Keep both avatars on the same gait cycle while hand-holding. The follower must
+ // inherit the leader's actual movement state, not its own joystick input.
+ if(holding){if(handLeader===me){g.moving=moving;o.moving=moving;o.run=!!g.run}else{g.moving=!!o.moving;g.run=!!o.run}}
+ else g.moving=moving;
+ const gaitMoving=holding?(handLeader===me?moving:!!o.moving):moving;
+ loop.gaitPhase=(loop.gaitPhase||0)+(gaitMoving?dt*(g.run?10:6):0);
+ const gait=Math.sin(loop.gaitPhase)*.62;
+ for(const k in P){const a=P[k],s=a.moving?gait:0;if(Date.now()>a.until)a.act='';
+  a.legs.forEach((l,i)=>{l.rotation.x=a.act=='sit'?-1.5:(i?-s:s)});a.arms.forEach((l,i)=>{l.rotation.set(i?s:-s,0,0);
    if(a.act=='wave'&&i)l.rotation.z=2.5+Math.sin(t*.01)*.4;if(a.act=='hug')l.rotation.x=-1.4;if(a.act=='dance')l.rotation.z=(i?1:-1)*(2+Math.sin(t*.008+i*3));if(a.act=='hands')l.rotation.z=(i?1:-1)*.5});
   a.children[a.children.length-1].position.y=3+(a.act=='dance'?Math.abs(Math.sin(t*.008))*.3:0);if(a.act=='dance'&&k==me)a.rotation.y+=dt*2}
  const both=online&&p.distanceTo(o.position)<3;if(both&&!met){toast('Mommy and Sonnyyy found each other ♡');burst(p.x,3,p.z,6,0,true)}met=both;
