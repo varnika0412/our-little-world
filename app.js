@@ -135,7 +135,8 @@ function jump(){if(P[me].position.y<=.01)vy=6}
 function act(k,a){const g=P[k];g.act=a;g.until=a=='sit'||a=='hands'?1e12:Date.now()+(a=='dance'?8000:3000);if(a=='heart'){burst(g.position.x,3,g.position.z,8,0,true);sound.note(1319,.8,.08)}}
 const near=()=>online&&P[me].position.distanceTo(P[other].position)<3;
 function doAct(a){if((a=='hug'||a=='hands')&&!near())return toast(`Walk close to ${NAME[other]} first`);
- if(a=='hug'||a=='hands'){const o=P[other].position,p=P[me].position;if(a=='hug')P[me].rotation.y=Math.atan2(o.x-p.x,o.z-p.z)}
+ if(a=='hands'){holding=!holding;act(me,holding?'hands':'');send('emote',{a:'hands',holding});toast(holding?'Holding hands ♡':'Hands released ♡');return}
+ if(a=='hug'){const o=P[other].position,p=P[me].position;P[me].rotation.y=Math.atan2(o.x-p.x,o.z-p.z)}
  holding=false;act(me,a);send('emote',{a})}
 function loop(t){requestAnimationFrame(loop);const dt=Math.min(.05,(t-(loop.t||t))/1000);loop.t=t;const g=P[me],p=g.position;
  let ix=joy.x+((keys.KeyD||keys.ArrowRight)?1:0)-((keys.KeyA||keys.ArrowLeft)?1:0),iz=joy.y+((keys.KeyS||keys.ArrowDown)?1:0)-((keys.KeyW||keys.ArrowUp)?1:0),len=Math.hypot(ix,iz),moving=len>.1;
@@ -174,7 +175,7 @@ async function connect(){
  chan=db.channel('world',{config:{private:true,presence:{key:me}}});
  chan.on('presence',{event:'sync'},()=>{const now=!!chan.presenceState()[other];if(now!=online)toast(NAME[other]+(now?' is here ♡':' went offline'));online=now;if(!now){holding=false;P[other].act=''}status();loop.last=''})
  .on('broadcast',{event:'move'},({payload:s})=>{const o=P[other];o.target=s;o.run=s.run;if(o.act&&Math.hypot(s.x-o.position.x,s.z-o.position.z)>.5)o.act=''})
- .on('broadcast',{event:'emote'},({payload:{a}})=>{act(other,a);if(a=='hug'&&near()){act(me,'hug');burst(P[me].position.x,3,P[me].position.z,8,0,true)}if(a=='hands'&&near()){holding=true;act(me,'hands')}toast(`${NAME[other]}: ${a=='heart'?'sent you a heart':a=='hands'?'is holding your hand':a}`)})
+ .on('broadcast',{event:'emote'},({payload})=>{const {a}=payload;if(a=='hands'){holding=!!payload.holding;act(other,holding?'hands':'');toast(holding?NAME[other]+' is holding your hand ♡':'Hands released ♡');return}act(other,a);if(a=='hug'&&near()){act(me,'hug');burst(P[me].position.x,3,P[me].position.z,8,0,true)}toast(NAME[other]+': '+(a=='heart'?'sent you a heart':a))})
  .on('broadcast',{event:'changed'},load)
  .subscribe(async (s,err)=>{
   if(s=='SUBSCRIBED'){
