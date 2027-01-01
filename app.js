@@ -65,7 +65,7 @@ const sound={on:true,start(){if(this.c)return;const c=this.c=new (window.AudioCo
 addEventListener('click',e=>{if(e.target.tagName=='BUTTON')sound.note(880,.2,.05)});
 
 /* world */
-let R,scene,cam,P={},clickable=[],frameG,solids=[],parts=[],keys={},joy={x:0,y:0},yaw=0,vy=0,lid,petals,met=false,lastZone=-1,holding=false;
+let R,scene,cam,P={},clickable=[],frameG,solids=[],parts=[],keys={},joy={x:0,y:0},yaw=0,vy=0,lid,petals,met=false,lastZone=-1,holding=false,handBtn=null,retryTimer=null,connecting=false;
 const mat={},M=(c,o)=>o?new T.MeshLambertMaterial({color:c,...o}):(mat[c]=mat[c]||new T.MeshLambertMaterial({color:c}));
 function add(geo,c,x,y,z,parent=scene,o){const m=new T.Mesh(geo,M(c,o));m.position.set(x,y,z);parent.add(m);return m}
 const box=(w,h,d,c,x,y,z,p,o)=>add(new T.BoxGeometry(w,h,d),c,x,y,z,p,o), ball=(r,c,x,y,z,p,o)=>add(new T.SphereGeometry(r,10,8),c,x,y,z,p,o), cyl=(a,b,h,c,x,y,z,p)=>add(new T.CylinderGeometry(a,b,h,10),c,x,y,z,p);
@@ -134,18 +134,20 @@ function controls(){addEventListener('resize',()=>{cam.aspect=innerWidth/innerHe
 function jump(){if(P[me].position.y<=.01)vy=6}
 function act(k,a){const g=P[k];g.act=a;g.until=a=='sit'||a=='hands'?1e12:Date.now()+(a=='dance'?8000:3000);if(a=='heart'){burst(g.position.x,3,g.position.z,8,0,true);sound.note(1319,.8,.08)}}
 const near=()=>online&&P[me].position.distanceTo(P[other].position)<3;
+function handState(on,notify=true){holding=!!on;act(me,holding?'hands':'');act(other,holding?'hands':'');if(handBtn)handBtn.textContent=holding?'🤝 Release hands':'🤝 Hold hands';if(notify)send('emote',{a:'hands',holding})}
+function releaseHands(){if(holding)handState(false,true)}
 function doAct(a){if((a=='hug'||a=='hands')&&!near())return toast(`Walk close to ${NAME[other]} first`);
- if(a=='hands'){holding=!holding;act(me,holding?'hands':'');send('emote',{a:'hands',holding});toast(holding?'Holding hands ♡':'Hands released ♡');return}
+ if(a=='hands'){handState(!holding,true);toast(holding?'Holding hands ♡':'Hands released ♡');return}
  if(a=='hug'){const o=P[other].position,p=P[me].position;P[me].rotation.y=Math.atan2(o.x-p.x,o.z-p.z)}
- holding=false;act(me,a);send('emote',{a})}
+ releaseHands();act(me,a);send('emote',{a})}
 function loop(t){requestAnimationFrame(loop);const dt=Math.min(.05,(t-(loop.t||t))/1000);loop.t=t;const g=P[me],p=g.position;
  let ix=joy.x+((keys.KeyD||keys.ArrowRight)?1:0)-((keys.KeyA||keys.ArrowLeft)?1:0),iz=joy.y+((keys.KeyS||keys.ArrowDown)?1:0)-((keys.KeyW||keys.ArrowUp)?1:0),len=Math.hypot(ix,iz),moving=len>.1;
  if(!$('panel').hidden||!$('view').hidden)moving=false;
  if(moving){const sp=(keys.ShiftLeft||Math.hypot(joy.x,joy.y)>.95)?9:5,k=sp*dt/Math.max(1,len),dx=(ix*Math.cos(yaw)+iz*Math.sin(yaw))*k,dz=(iz*Math.cos(yaw)-ix*Math.sin(yaw))*k;
   const ok=(x,z)=>Math.hypot(x,z)<34.5&&(Math.hypot(x-10,z-25)>7||(Math.abs(z-25)<1.4&&Math.abs(x-10)<8))&&!solids.some(([a,b,r])=>Math.hypot(x-a,z-b)<r+.35);
-  if(ok(p.x+dx,p.z))p.x+=dx;if(ok(p.x,p.z+dz))p.z+=dz;g.rotation.y=Math.atan2(dx,dz);g.act='';holding=false;g.run=sp>5}
+  if(ok(p.x+dx,p.z))p.x+=dx;if(ok(p.x,p.z+dz))p.z+=dz;g.rotation.y=Math.atan2(dx,dz);if(holding)releaseHands();g.act='';g.run=sp>5}
  const o=P[other],tg=o.target;o.position.lerp(new T.Vector3(tg.x,tg.y,tg.z),Math.min(1,dt*10));o.rotation.y=tg.r;o.moving=Math.hypot(tg.x-o.position.x,tg.z-o.position.z)>.15;
- if(holding&&online){const r=o.rotation.y;p.set(o.position.x+Math.cos(r)*1.1,o.position.y,o.position.z-Math.sin(r)*1.1);g.rotation.y=r;moving=o.moving}
+ 
  vy-=16*dt;p.y+=vy*dt;const floor=Math.abs(p.z-25)<1.5&&Math.abs(p.x-10)<5?Math.max(0,1-(p.x-10)**2*.05):0;if(p.y<floor){p.y=floor;vy=0}
  g.moving=moving;for(const k in P){const a=P[k],s=a.moving?Math.sin(t*(a.run?.018:.011))*.7:0;if(Date.now()>a.until)a.act='';
   a.legs.forEach((l,i)=>l.rotation.x=a.act=='sit'?-1.5:i?-s:s);a.arms.forEach((l,i)=>{l.rotation.set(i?s:-s,0,0);
@@ -168,29 +170,41 @@ function send(event,payload){
  }).catch(error=>console.error('OUR LITTLE WORLD broadcast failed:',event,error));
 }
 const changed=()=>send('changed',{});
+function updatePresence(){
+ const state=chan?.presenceState?.()||{},list=state[other];
+ const now=Array.isArray(list)?list.length>0:!!list;
+ if(now!==online)toast(NAME[other]+(now?' is here ♡':' went offline'));
+ online=now;if(!online)handState(false,false);status();loop.last='';
+}
 async function connect(){
- const {data:{session},error}=await db.auth.getSession();
- if(error||!session){toast('Please sign in again to enter the live world.');return}
- await db.realtime.setAuth(session.access_token);
- chan=db.channel('world',{config:{private:true,presence:{key:me}}});
- chan.on('presence',{event:'sync'},()=>{const now=!!chan.presenceState()[other];if(now!=online)toast(NAME[other]+(now?' is here ♡':' went offline'));online=now;if(!now){holding=false;P[other].act=''}status();loop.last=''})
- .on('broadcast',{event:'move'},({payload:s})=>{const o=P[other];o.target=s;o.run=s.run;if(o.act&&Math.hypot(s.x-o.position.x,s.z-o.position.z)>.5)o.act=''})
- .on('broadcast',{event:'emote'},({payload})=>{const {a}=payload;if(a=='hands'){holding=!!payload.holding;act(other,holding?'hands':'');toast(holding?NAME[other]+' is holding your hand ♡':'Hands released ♡');return}act(other,a);if(a=='hug'&&near()){act(me,'hug');burst(P[me].position.x,3,P[me].position.z,8,0,true)}toast(NAME[other]+': '+(a=='heart'?'sent you a heart':a))})
- .on('broadcast',{event:'changed'},load)
- .subscribe(async (s,err)=>{
-  if(s=='SUBSCRIBED'){
-   const tracked=await chan.track({at:Date.now()});
-   if(tracked!=='ok')console.error('OUR LITTLE WORLD presence tracking failed:',tracked);
-   else console.info('OUR LITTLE WORLD live world connected as',me);
-  }else if(s=='CHANNEL_ERROR'||s=='TIMED_OUT'||s=='CLOSED'){
-   online=false;status();console.error('OUR LITTLE WORLD Realtime connection:',s,err);
-   toast('Live connection issue: '+(err?.message||s));
-  }
- });
+ if(connecting)return;connecting=true;
+ try{
+  const {data:{session},error}=await db.auth.getSession();
+  if(error||!session){toast('Please sign in again to enter the live world.');return}
+  await db.realtime.setAuth(session.access_token);
+  chan=db.channel('world',{config:{private:true,presence:{key:me}}});
+  chan.on('presence',{event:'sync'},updatePresence)
+   .on('presence',{event:'join'},updatePresence)
+   .on('presence',{event:'leave'},updatePresence)
+   .on('broadcast',{event:'move'},({payload:s})=>{if(!s||typeof s.x!=='number'||typeof s.z!=='number')return;const o=P[other];o.target=s;o.run=!!s.run;if(o.act&&Math.hypot(s.x-o.position.x,s.z-o.position.z)>.5)o.act=''})
+   .on('broadcast',{event:'emote'},({payload})=>{if(!payload)return;const {a}=payload;if(a=='hands'){handState(!!payload.holding,false);toast(payload.holding?NAME[other]+' is holding your hand ♡':'Hands released ♡');return}act(other,a);if(a=='hug'&&near()){act(me,'hug');burst(P[me].position.x,3,P[me].position.z,8,0,true)}toast(NAME[other]+': '+(a=='heart'?'sent you a heart':a))})
+   .on('broadcast',{event:'changed'},load)
+   .subscribe(async(s,err)=>{
+    if(s=='SUBSCRIBED'){
+     try{const tracked=await chan.track({at:Date.now(),role:me});if(tracked!=='ok')throw new Error(String(tracked));updatePresence();console.info('OUR LITTLE WORLD live world connected as',me)}
+     catch(e){console.error('OUR LITTLE WORLD presence tracking failed:',e);toast('Online status could not connect. Please refresh if it stays offline.')}
+    }else if(s=='CHANNEL_ERROR'||s=='TIMED_OUT'||s=='CLOSED'){
+     online=false;handState(false,false);status();console.error('OUR LITTLE WORLD Realtime connection:',s,err);
+     toast('Live connection interrupted. Reconnecting…');
+     if(!retryTimer)retryTimer=setTimeout(async()=>{retryTimer=null;const old=chan;chan=null;if(old)await db.removeChannel(old);connecting=false;connect()},2500);
+    }
+   });
+ }catch(e){console.error('OUR LITTLE WORLD connection failed:',e);toast('Live connection failed. Please refresh.')}
+ finally{connecting=false}
 }
 let statusEl;function status(){statusEl.textContent=`${NAME[me]} (you) ♡ ${NAME[other]} ${online?'online':'offline'}`}
 function ui(){statusEl=el('button');status();const top=$('top');top.replaceChildren(statusEl);
- LOC.forEach(([n,x,z],k)=>top.append(el('button',n,{onclick:()=>{const d=Math.hypot(x,z);P[me].position.set(x*(1-5/d),0,z*(1-5/d));yaw=Math.atan2(-x,-z);holding=false}})));
+ LOC.forEach(([n,x,z],k)=>top.append(el('button',n,{onclick:()=>{releaseHands();const d=Math.hypot(x,z);P[me].position.set(x*(1-5/d),0,z*(1-5/d));yaw=Math.atan2(-x,-z)}})));
  top.append(el('button','Music on / off',{onclick:()=>sound.toggle()}),el('button',low?'Graphics: light':'Graphics: pretty',{onclick:()=>{localStorage.setItem('low',low?0:1);location.reload()}}),el('button','Exit',{onclick:async()=>{await db.auth.signOut();location.reload()}}));
- const bar=$('bar');[['Jump',jump],['👋 Wave',()=>doAct('wave')],['💗 Heart',()=>doAct('heart')],['🤗 Hug',()=>doAct('hug')],['🤝 Hold hands',()=>doAct('hands')],['💃 Dance',()=>doAct('dance')],['🪑 Sit',()=>doAct('sit')]].forEach(([n,f])=>bar.append(el('button',n,{onclick:f})));
+ const bar=$('bar');[['Jump',jump],['👋 Wave',()=>doAct('wave')],['💗 Heart',()=>doAct('heart')],['🤗 Hug',()=>doAct('hug')]].forEach(([n,f])=>bar.append(el('button',n,{onclick:f})));handBtn=el('button','🤝 Hold hands',{onclick:()=>doAct('hands')});bar.append(handBtn);[['💃 Dance',()=>doAct('dance')],['🪑 Sit',()=>doAct('sit')]].forEach(([n,f])=>bar.append(el('button',n,{onclick:f})));
  if(me=='mommy')bar.prepend(el('button','My memories',{className:'main',onclick:admin}))}
