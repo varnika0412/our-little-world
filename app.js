@@ -65,7 +65,7 @@ const sound={on:true,start(){if(this.c)return;const c=this.c=new (window.AudioCo
 addEventListener('click',e=>{if(e.target.tagName=='BUTTON')sound.note(880,.2,.05)});
 
 /* world */
-let R,scene,cam,P={},clickable=[],frameG,solids=[],parts=[],keys={},joy={x:0,y:0},yaw=0,vy=0,lid,petals,met=false,lastZone=-1,holding=false,handLeader=null,handBtn=null,retryTimer=null,connecting=false,lastRemoteMoveAt=0,handEpoch=0;
+let R,scene,cam,P={},clickable=[],frameG,solids=[],parts=[],keys={},joy={x:0,y:0},yaw=0,vy=0,lid,petals,met=false,lastZone=-1,holding=false,handLeader=null,handBtn=null,retryTimer=null,connecting=false,lastRemoteMoveAt=0,handEpoch=0,presenceTimer=null,offlineTimer=null;
 const mat={},M=(c,o)=>o?new T.MeshLambertMaterial({color:c,...o}):(mat[c]=mat[c]||new T.MeshLambertMaterial({color:c}));
 function add(geo,c,x,y,z,parent=scene,o){const m=new T.Mesh(geo,M(c,o));m.position.set(x,y,z);parent.add(m);return m}
 const box=(w,h,d,c,x,y,z,p,o)=>add(new T.BoxGeometry(w,h,d),c,x,y,z,p,o), ball=(r,c,x,y,z,p,o)=>add(new T.SphereGeometry(r,10,8),c,x,y,z,p,o), cyl=(a,b,h,c,x,y,z,p)=>add(new T.CylinderGeometry(a,b,h,10),c,x,y,z,p);
@@ -172,10 +172,20 @@ function send(event,payload){
 }
 const changed=()=>send('changed',{});
 function updatePresence(){
- const state=chan?.presenceState?.()||{},list=state[other];
- const now=Array.isArray(list)?list.length>0:!!list;
- if(now!==online)toast(NAME[other]+(now?' is here ♡':' went offline'));
- online=now;if(!online)handState(false,false);status();loop.last='';
+ // Supabase can emit a short join/leave sequence while presence is syncing.
+ // Wait for the state to settle before changing the visible online status.
+ clearTimeout(presenceTimer);
+ presenceTimer=setTimeout(()=>{
+  const state=chan?.presenceState?.()||{},list=state[other];
+  const now=Array.isArray(list)?list.length>0:!!list;
+  clearTimeout(offlineTimer);offlineTimer=null;
+  if(now!==online){
+   online=now;
+   if(!online&&holding)handState(false,false);
+   toast(NAME[other]+(now?' is here ♡':' went offline'));
+   status();
+  }
+ },800);
 }
 async function connect(){
  if(connecting)return;connecting=true;
@@ -192,11 +202,18 @@ async function connect(){
    .on('broadcast',{event:'changed'},load)
    .subscribe(async(s,err)=>{
     if(s=='SUBSCRIBED'){
+     clearTimeout(offlineTimer);offlineTimer=null;
      try{const tracked=await chan.track({at:Date.now(),role:me});if(tracked!=='ok')throw new Error(String(tracked));updatePresence();console.info('OUR LITTLE WORLD live world connected as',me)}
      catch(e){console.error('OUR LITTLE WORLD presence tracking failed:',e);toast('Online status could not connect. Please refresh if it stays offline.')}
     }else if(s=='CHANNEL_ERROR'||s=='TIMED_OUT'||s=='CLOSED'){
-     online=false;handState(false,false);status();console.error('OUR LITTLE WORLD Realtime connection:',s,err);
+     console.error('OUR LITTLE WORLD Realtime connection:',s,err);
      toast('Live connection interrupted. Reconnecting…');
+     // Keep the last known status during brief network hiccups. Only mark offline
+     // after a grace period, so reconnecting does not flash online/offline.
+     if(!offlineTimer)offlineTimer=setTimeout(()=>{
+      offlineTimer=null;
+      if(chan&&chan.state!=='joined'&&online){online=false;if(holding)handState(false,false);status()}
+     },6000);
      if(!retryTimer)retryTimer=setTimeout(async()=>{retryTimer=null;const old=chan;chan=null;if(old)await db.removeChannel(old);connecting=false;connect()},2500);
     }
    });
